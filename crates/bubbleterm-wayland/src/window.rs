@@ -14,8 +14,8 @@ use wayland_client::{
     Connection, Dispatch, Proxy, QueueHandle, WEnum, delegate_noop,
     globals::{GlobalListContents, registry_queue_init},
     protocol::{
-        wl_buffer, wl_compositor, wl_keyboard, wl_registry, wl_seat, wl_shm, wl_shm_pool,
-        wl_surface,
+        wl_buffer, wl_callback, wl_compositor, wl_keyboard, wl_registry, wl_seat, wl_shm,
+        wl_shm_pool, wl_surface,
     },
 };
 use wayland_protocols::xdg::shell::client::{xdg_surface, xdg_toplevel, xdg_wm_base};
@@ -30,6 +30,7 @@ use crate::{
 const INITIAL_WIDTH: u32 = 800;
 const INITIAL_HEIGHT: u32 = 600;
 const MAX_BUFFER_BYTES: u32 = 64 * 1024 * 1024;
+const MAX_IN_FLIGHT_BUFFERS: usize = 3;
 const MAX_BUFFER_DIMENSION: u32 = 8192;
 const MAX_EVENT_POLL_WAIT_MS: u16 = 8;
 const MAX_PTY_EVENTS_PER_TICK: usize = 16;
@@ -113,6 +114,8 @@ pub fn run_wayland_window(session: PtySession, cell_metrics: CellMetrics) -> Res
         current_size: (INITIAL_WIDTH as i32, INITIAL_HEIGHT as i32),
         running: true,
         configured: false,
+        frame_dirty: false,
+        frame_pending: false,
         event_error: None,
     };
     state.pty_writer = Some(
@@ -131,29 +134,41 @@ pub fn run_wayland_window(session: PtySession, cell_metrics: CellMetrics) -> Res
             .context("Wayland pending-event dispatch failed")?;
         dispatch_key_repeat(&mut state);
         let pty_drain = drain_pty_output(&mut state);
-        if pty_drain.changed && state.configured {
-            let (width, height) = state.current_size;
-            if width > 0 && height > 0 {
-                present_surface_buffer(&mut state, width as u32, height as u32, &queue_handle)?;
-            }
-        }
         if let Some(error) = state.event_error.take() {
             bail!("Wayland window event failed: {error}");
+        }
+        if !state.running {
+            break;
+        }
+        // Keep the latest terminal state dirty until both the compositor
+        // frame callback and the SHM buffer budget permit a new commit.
+        state.frame_dirty |= pty_drain.changed;
+        let in_flight = state.retired_buffers.len()
+            + usize::from(state.buffer.is_some() && !state.buffer_released);
+        if state.configured
+            && state.frame_dirty
+            && !state.frame_pending
+            && in_flight < MAX_IN_FLIGHT_BUFFERS
+        {
+            let (width, height) = state.current_size;
+            present_surface_buffer(&mut state, width as u32, height as u32, &queue_handle)?;
+            state.frame_dirty = false;
         }
 
         event_queue
             .flush()
             .context("Wayland request flush failed")?;
-        // If the PTY queue is still busy, immediately return to Wayland
-        // dispatch and key-repeat instead of sleeping while output is queued.
-        if pty_drain.budget_exhausted {
-            continue;
-        }
         let Some(read_guard) = event_queue.prepare_read() else {
             continue;
         };
         let mut poll_fds = [PollFd::new(read_guard.connection_fd(), PollFlags::POLLIN)];
-        let poll_timeout = key_repeat_poll_timeout(&state.key_repeat, Instant::now());
+        // Read compositor events even during a sustained PTY flood, but avoid
+        // sleeping while there may be more PTY output ready to drain.
+        let poll_timeout = if pty_drain.budget_exhausted {
+            0
+        } else {
+            key_repeat_poll_timeout(&state.key_repeat, Instant::now())
+        };
         let poll_result = match poll(&mut poll_fds, poll_timeout) {
             Ok(result) => result,
             // A signal may interrupt poll without indicating a broken
@@ -359,6 +374,8 @@ fn present_surface_buffer(
         state.surface.attach(Some(buffer), 0, 0);
         state.surface.damage(0, 0, width as i32, height as i32);
     }
+    state.surface.frame(queue_handle, ());
+    state.frame_pending = true;
     state.surface.commit();
     Ok(())
 }
@@ -385,6 +402,8 @@ struct WindowState {
     current_size: (i32, i32),
     running: bool,
     configured: bool,
+    frame_dirty: bool,
+    frame_pending: bool,
     event_error: Option<String>,
 }
 
@@ -436,6 +455,21 @@ delegate_noop!(WindowState: ignore wl_compositor::WlCompositor);
 delegate_noop!(WindowState: ignore wl_shm::WlShm);
 delegate_noop!(WindowState: ignore wl_shm_pool::WlShmPool);
 delegate_noop!(WindowState: ignore wl_surface::WlSurface);
+
+impl Dispatch<wl_callback::WlCallback, ()> for WindowState {
+    fn event(
+        state: &mut Self,
+        _: &wl_callback::WlCallback,
+        event: wl_callback::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let wl_callback::Event::Done { .. } = event {
+            state.frame_pending = false;
+        }
+    }
+}
 
 impl Dispatch<wl_buffer::WlBuffer, ()> for WindowState {
     fn event(
@@ -754,7 +788,7 @@ impl Dispatch<xdg_surface::XdgSurface, ()> for WindowState {
         event: xdg_surface::Event,
         _: &(),
         _: &Connection,
-        queue_handle: &QueueHandle<Self>,
+        _: &QueueHandle<Self>,
     ) {
         if let xdg_surface::Event::Configure { serial } = event {
             xdg_surface.ack_configure(serial);
@@ -789,11 +823,7 @@ impl Dispatch<xdg_surface::XdgSurface, ()> for WindowState {
 
             state.current_size = (width, height);
             state.configured = true;
-            if let Err(error) = present_surface_buffer(state, size.width, size.height, queue_handle)
-            {
-                state.event_error = Some(error.to_string());
-                state.running = false;
-            }
+            state.frame_dirty = true;
         }
     }
 }
