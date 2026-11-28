@@ -27,8 +27,11 @@ use crate::{
     resize_pty_for_surface,
 };
 
-const INITIAL_WIDTH: u32 = 800;
-const INITIAL_HEIGHT: u32 = 600;
+/// Initial logical surface size when the compositor leaves sizing to the client.
+pub const INITIAL_SURFACE_SIZE: SurfaceSize = SurfaceSize {
+    width: 800,
+    height: 600,
+};
 const MAX_BUFFER_BYTES: u32 = 64 * 1024 * 1024;
 const MAX_IN_FLIGHT_BUFFERS: usize = 3;
 const MAX_BUFFER_DIMENSION: u32 = 8192;
@@ -36,7 +39,7 @@ const MAX_EVENT_POLL_WAIT_MS: u16 = 8;
 const MAX_PTY_EVENTS_PER_TICK: usize = 16;
 const WINDOW_TITLE: &str = "BubbleTerm";
 
-/// Runs one native Wayland window until the compositor requests it to close.
+/// Runs a native Wayland window until it is closed or the PTY session ends.
 ///
 /// Configure dimensions are logical pixels at scale factor 1 for now. The
 /// caller transfers ownership of the PTY session to the window event loop.
@@ -111,7 +114,10 @@ pub fn run_wayland_window(session: PtySession, cell_metrics: CellMetrics) -> Res
         buffer_released: false,
         retired_buffers: Vec::new(),
         pending_size: None,
-        current_size: (INITIAL_WIDTH as i32, INITIAL_HEIGHT as i32),
+        current_size: (
+            INITIAL_SURFACE_SIZE.width as i32,
+            INITIAL_SURFACE_SIZE.height as i32,
+        ),
         running: true,
         configured: false,
         frame_dirty: false,
@@ -137,7 +143,14 @@ pub fn run_wayland_window(session: PtySession, cell_metrics: CellMetrics) -> Res
         if let Some(error) = state.event_error.take() {
             bail!("Wayland window event failed: {error}");
         }
-        if !state.running {
+        if !state.running
+            || (state.pty_closed
+                && state
+                    .session
+                    .try_wait()
+                    .context("could not reap the PTY child")?
+                    .is_some())
+        {
             break;
         }
         // Keep the latest terminal state dirty until both the compositor
@@ -278,6 +291,7 @@ fn drain_pty_output(state: &mut WindowState) -> PtyDrainResult {
             }
             PtyOutputEvent::Closed => {
                 state.pty_closed = true;
+                state.pty_writer = None;
                 break;
             }
             PtyOutputEvent::Error(error) => {

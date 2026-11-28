@@ -7,7 +7,7 @@ pub mod resize;
 pub mod window;
 
 pub use resize::{CellMetrics, SurfaceSize, pty_size_for_surface, resize_pty_for_surface};
-pub use window::run_wayland_window;
+pub use window::{INITIAL_SURFACE_SIZE, run_wayland_window};
 
 /// The only supported window-system backend.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

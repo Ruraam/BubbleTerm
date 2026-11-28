@@ -55,6 +55,18 @@ BubbleTerm is the official reference terminal for BubbleOS, but it is not locked
 - Compatibility with a **Debian / Limine-based BubbleOS deployment stack**.
 - Reproducible builds and strict CI validation.
 
+## Run from source
+
+From a Wayland session with the build dependencies installed, run:
+
+```sh
+cargo run -p bubbleterm-wayland --bin bubbleterm
+```
+
+The launcher starts the executable named by `$SHELL` and defaults to `/bin/sh`
+when the variable is empty or unset. Run `exit` in the shell to close its
+window. This launcher uses a host session.
+
 ## Development
 
 See [CONTRIBUTING.md](CONTRIBUTING.md), [ARCHITECTURE.md](docs/ARCHITECTURE.md), and [ROADMAP.md](docs/ROADMAP.md).
