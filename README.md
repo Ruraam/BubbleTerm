@@ -34,4 +34,4 @@ License selection is pending. Do not assume this project is licensed for redistr
 - [BubbleOS](https://github.com/Ruraam/Bubbleos) — Experimental immutable, atomic Linux operating system.
 - [BubbleWM](https://github.com/Ruraam/BubbleWM) — Native, lightweight Wayland compositor written in Rust.
 
-**Project showcase:** [Ruraam Technologies](https://ruraam.github.io/) — discover the other projects in the ecosystem.
+**Project showcase:** [Ruraam Technologies](https://ruraam.github.io/?v=2) — discover the other projects in the ecosystem.
