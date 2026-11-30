@@ -24,3 +24,12 @@ See [CONTRIBUTING.md](CONTRIBUTING.md), [ARCHITECTURE.md](docs/ARCHITECTURE.md),
 ## License
 
 License selection is pending. Do not assume this project is licensed for redistribution until a license file is added.
+
+## Related projects
+
+- [URAAM](https://github.com/Ruraam/Uraam) — Android ADB application management and debloating toolkit.
+- [Debup](https://github.com/Ruraam/debup) — Hybrid APT and GitHub Releases package manager for Debian-based systems.
+- [Omnish](https://github.com/Ruraam/Omnish) — Lightweight terminal file manager and system console.
+- [ULPM](https://github.com/Ruraam/ulpm) — Rootless, sandboxed Linux application runtime and LPK package format.
+- [BubbleOS](https://github.com/Ruraam/Bubbleos) — Experimental immutable, atomic Linux operating system.
+- [BubbleWM](https://github.com/Ruraam/BubbleWM) — Native, lightweight Wayland compositor written in Rust.
