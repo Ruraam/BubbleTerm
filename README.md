@@ -33,3 +33,5 @@ License selection is pending. Do not assume this project is licensed for redistr
 - [ULPM](https://github.com/Ruraam/ulpm) — Rootless, sandboxed Linux application runtime and LPK package format.
 - [BubbleOS](https://github.com/Ruraam/Bubbleos) — Experimental immutable, atomic Linux operating system.
 - [BubbleWM](https://github.com/Ruraam/BubbleWM) — Native, lightweight Wayland compositor written in Rust.
+
+**Project showcase:** [Ruraam Technologies](https://ruraam.github.io/) — discover the other projects in the ecosystem.
